@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+import urllib.request
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
@@ -294,8 +296,27 @@ class DefaultOpenBBSdkAdapter:
     def __init__(self) -> None:
         self._obb: Any = None
 
+    @staticmethod
+    def _ensure_system_proxy_env() -> None:
+        """Propagate OS/WinINET proxy settings to curl_cffi while keeping localhost unproxied."""
+        proxies = urllib.request.getproxies()
+        http_p = proxies.get("http")
+        https_p = proxies.get("https") or http_p
+        if http_p and not os.environ.get("HTTP_PROXY") and not os.environ.get("http_proxy"):
+            os.environ["HTTP_PROXY"] = http_p
+        if https_p and not os.environ.get("HTTPS_PROXY") and not os.environ.get("https_proxy"):
+            os.environ["HTTPS_PROXY"] = https_p
+        if http_p or https_p:
+            existing_no = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+            parts = [p.strip() for p in existing_no.split(",") if p.strip()]
+            for local_host in ("127.0.0.1", "localhost"):
+                if local_host not in parts:
+                    parts.append(local_host)
+            os.environ["NO_PROXY"] = ",".join(parts)
+
     def _get_obb(self) -> Any:
         if self._obb is None:
+            self._ensure_system_proxy_env()
             from openbb import obb
 
             self._obb = obb

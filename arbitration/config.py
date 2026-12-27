@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
+from dotenv import dotenv_values
 from pydantic import AliasChoices, BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -156,6 +157,7 @@ class AppSettings(BaseSettings):
     model_a: str = "gemini/gemini-2.5-pro"
     model_b: str = "deepseek/deepseek-chat"
     gemini_api_key: str | None = None
+    gemini_api_base: str | None = None
     deepseek_api_key: str | None = None
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
@@ -206,7 +208,15 @@ def load_runtime_config(
     env_file: str | Path | None = None,
 ) -> RuntimeConfig:
     if settings is None:
-        settings = AppSettings(_env_file=env_file) if env_file is not None else AppSettings()
+        if env_file is not None:
+            explicit_vals = {
+                k.lower(): v
+                for k, v in dotenv_values(env_file).items()
+                if v is not None
+            }
+            settings = AppSettings(_env_file=env_file, **explicit_vals)
+        else:
+            settings = AppSettings()
     rules = load_rules_config(settings.rules_path)
     accounts = load_accounts_config(settings.accounts_path)
     if rules.consensus.require_distinct_providers:

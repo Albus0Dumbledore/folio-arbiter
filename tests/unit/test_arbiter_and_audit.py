@@ -669,3 +669,66 @@ class TestHashChainTamperDetection:
         assert broken.broken_run_id == "run-2"
         assert "run_sha256 mismatch" in (broken.reason or "")
         store.close()
+
+
+class TestGeminiNativeRestAdapter:
+    @pytest.mark.asyncio
+    async def test_native_gemini_rest_endpoint_auth_and_validation_retry(self) -> None:
+        import httpx
+
+        from arbitration.contracts.verdict import JudgeVerdict
+        from arbitration.workflow.llm_client import HeterogeneousLLMClient
+
+        seen_requests: list[tuple[str, str | None]] = []
+        valid_json = make_judge_verdict(verdict="APPROVE_REDUCED", confidence=0.84).model_dump_json()
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_requests.append((str(request.url), request.headers.get("x-goog-api-key")))
+            if len(seen_requests) == 1:
+                # First response intentionally fails Pydantic schema validation to exercise retry
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [{"content": {"parts": [{"text": '{"verdict": "BAD"}'}]}}],
+                        "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 10},
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": valid_json}]}}],
+                    "usageMetadata": {
+                        "promptTokenCount": 120,
+                        "candidatesTokenCount": 80,
+                        "thoughtsTokenCount": 0,
+                    },
+                },
+            )
+
+        base_url = "https://aiplatform.googleapis.com/v1/projects/demo-proj/locations/global/publishers/google"
+        client = HeterogeneousLLMClient(
+            "gemini/gemini-3.5-flash-lite",
+            "deepseek/deepseek-chat",
+            api_keys={"gemini": "test-vertex-key", "deepseek": "test-ds-key"},
+            api_bases={"gemini": base_url},
+            http_transport=httpx.MockTransport(handler),
+        )
+
+        verdict, raw_text, cost = await client.call_structured(
+            "gemini/gemini-3.5-flash-lite",
+            [
+                {"role": "system", "content": "Judge neutrally."},
+                {"role": "user", "content": "Evaluate BUY MSFT."},
+            ],
+            JudgeVerdict,
+            temperature=0.1,
+            max_retries=2,
+        )
+
+        assert len(seen_requests) == 2
+        assert seen_requests[0][0] == f"{base_url}/models/gemini-3.5-flash-lite:generateContent"
+        assert seen_requests[0][1] == "test-vertex-key"
+        assert verdict.verdict == "APPROVE_REDUCED"
+        assert verdict.confidence == 0.84
+        assert raw_text == valid_json
+        assert cost >= Decimal("0")

@@ -400,6 +400,9 @@ class ArbitrationWorkflow:
                     "openai": settings.openai_api_key,
                     "anthropic": settings.anthropic_api_key,
                 },
+                api_bases={
+                    "gemini": settings.gemini_api_base,
+                },
             )
         return self._llm_client
 
