@@ -1,65 +1,83 @@
-from tradingagents.agents.context import (
-    get_instrument_context_from_state,
-    get_language_instruction,
-    opponent_argument_or_opening,
-    report_or_absent,
-)
+"""Pure Bull Researcher prompt/context builder consuming frozen EvidenceBundle facts."""
+
+from __future__ import annotations
+
+from arbitration.contracts.evidence import EvidenceBundle
+from arbitration.contracts.verdict import DebateTurn
+
+from ._prompt_utils import format_opposing_case, serialize_evidence_bundle
 
 
-def create_bull_researcher(llm):
-    def bull_node(state) -> dict:
-        investment_debate_state = state["investment_debate_state"]
-        history = investment_debate_state.get("history", "")
-        bull_history = investment_debate_state.get("bull_history", "")
+def build_bull_messages(
+    bundle: EvidenceBundle,
+    *,
+    round_index: int = 0,
+    opposing_case: DebateTurn | None = None,
+) -> list[dict[str, str]]:
+    """Build structured Bull Researcher prompt messages from frozen EvidenceBundle only."""
+    if round_index not in (0, 1):
+        raise ValueError(f"round_index must be 0 or 1, got {round_index}")
+    if round_index == 1 and opposing_case is None:
+        raise ValueError("opposing_case is required for rebuttal round_index=1")
 
-        current_response = opponent_argument_or_opening(
-            investment_debate_state.get("current_response", ""), "bear analyst"
+    system_prompt = (
+        "You are an objective Bull Equity/ETF Researcher in a strict blind pre-trade arbitration.\n"
+        "Your mandate:\n"
+        "1. Build the strongest fact-grounded BULL case based ONLY on the frozen EvidenceBundle below.\n"
+        "2. Ground every claim in explicit evidence IDs from [MKT], [FUND], [ACCT], or [N1..N10].\n"
+        "3. Do NOT fabricate external metrics, dates, news, or human opinions.\n"
+        "4. Even as the Bull Researcher, state a concrete, honest worst_case_scenario.\n"
+        "5. Output ONLY a valid JSON object matching the DebateTurn schema with:\n"
+        f"   - stance: \"BULL\"\n"
+        f"   - round_index: {round_index}\n"
+        "   - core_thesis: concise 1-2 sentence bull thesis\n"
+        "   - key_points: list of concise evidence-backed bullish arguments\n"
+        "   - worst_case_scenario: concrete downside risk if thesis breaks\n"
+        "   - rebuttal_points: empty list [] in round 0; direct refutations of OPPOSING_CASE in round 1\n"
+        "   - cited_evidence_ids: non-empty list of cited IDs (e.g. [\"MKT\", \"FUND\", \"N1\"])\n"
+    )
+
+    evidence_text = serialize_evidence_bundle(bundle)
+    if round_index == 0:
+        user_prompt = (
+            f"ROUND 0 — OPENING BULL CASE\n"
+            f"Target: {bundle.request.action} {bundle.request.ticker} ({bundle.request.horizon} horizon)\n\n"
+            f"{evidence_text}\n\n"
+            "Produce your structured DebateTurn (stance='BULL', round_index=0)."
         )
-        market_research_report = report_or_absent(state["market_report"], "market")
-        sentiment_report = report_or_absent(state["sentiment_report"], "sentiment")
-        news_report = report_or_absent(state["news_report"], "news")
-        fundamentals_report = report_or_absent(state["fundamentals_report"], "fundamentals")
-        instrument_context = get_instrument_context_from_state(state)
-        asset_type = state.get("asset_type", "stock")
-        target_label = "stock" if asset_type == "stock" else "asset"
-        fundamentals_label = (
-            "Company fundamentals report"
-            if asset_type == "stock"
-            else "Asset fundamentals report (may be unavailable for crypto)"
+    else:
+        assert opposing_case is not None
+        opposing_text = format_opposing_case(opposing_case)
+        user_prompt = (
+            f"ROUND 1 — BULL REBUTTAL\n"
+            f"Target: {bundle.request.action} {bundle.request.ticker} ({bundle.request.horizon} horizon)\n\n"
+            f"{evidence_text}\n\n"
+            f"{opposing_text}\n\n"
+            "Directly address and refute the OPPOSING_CASE using ONLY the frozen EvidenceBundle facts.\n"
+            "Populate rebuttal_points with your specific counter-arguments.\n"
+            "Produce your structured DebateTurn (stance='BULL', round_index=1)."
         )
 
-        prompt = f"""You are a Bull Analyst advocating for investing in the {target_label}. Your task is to build a strong, evidence-based case emphasizing growth potential, competitive advantages, and positive market indicators. Leverage the provided research and data to address concerns and counter bearish arguments effectively.
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
 
-Key points to focus on:
-- Growth Potential: Highlight the company's market opportunities, revenue projections, and scalability.
-- Competitive Advantages: Emphasize factors like unique products, strong branding, or dominant market positioning.
-- Positive Indicators: Use financial health, industry trends, and recent positive news as evidence.
-- Bear Counterpoints: Critically analyze the bear argument with specific data and sound reasoning, addressing concerns thoroughly and showing why the bull perspective holds stronger merit.
-- Engagement: Present your argument in a conversational style, engaging directly with the bear analyst's points and debating effectively rather than just listing data.
 
-Resources available:
-{instrument_context}
-Market research report: {market_research_report}
-Social media sentiment report: {sentiment_report}
-Latest world affairs news: {news_report}
-{fundamentals_label}: {fundamentals_report}
-Conversation history of the debate: {history}
-Last bear argument: {current_response}
-Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position.
-""" + get_language_instruction()
+class BullResearcher:
+    """Stateless prompt builder for the Bull Researcher role."""
 
-        response = llm.invoke(prompt)
+    stance = "BULL"
 
-        argument = f"Bull Analyst: {response.content}"
-
-        new_investment_debate_state = {
-            "history": history + "\n" + argument,
-            "bull_history": bull_history + "\n" + argument,
-            "bear_history": investment_debate_state.get("bear_history", ""),
-            "current_response": argument,
-            "count": investment_debate_state["count"] + 1,
-        }
-
-        return {"investment_debate_state": new_investment_debate_state}
-
-    return bull_node
+    def build_messages(
+        self,
+        bundle: EvidenceBundle,
+        *,
+        round_index: int = 0,
+        opposing_case: DebateTurn | None = None,
+    ) -> list[dict[str, str]]:
+        return build_bull_messages(
+            bundle,
+            round_index=round_index,
+            opposing_case=opposing_case,
+        )

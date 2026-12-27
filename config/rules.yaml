@@ -1,0 +1,66 @@
+deterministic_gate:
+  fail_closed_on_missing_data: true
+  block_actions_always: ["SHORT"]
+  buy_side_actions: ["BUY", "ADD"]
+  sell_side_exempt_actions: ["TRIM", "SELL"]
+
+  etf_blacklist:
+    block_leveraged_or_inverse: true
+    explicit_symbols:
+      - "SQQQ"
+      - "TQQQ"
+      - "SOXL"
+      - "SOXS"
+      - "UVXY"
+      - "SVXY"
+      - "SPXU"
+      - "SPXS"
+      - "NVDL"
+      - "NVDS"
+      - "TSLL"
+      - "TSLQ"
+    name_keywords:
+      - "2x"
+      - "3x"
+      - "-1x"
+      - "-2x"
+      - "-3x"
+      - "UltraPro"
+      - "UltraShort"
+      - "Inverse"
+      - "Bear"
+      - "Leveraged"
+      - "Short"
+
+  negative_earnings:
+    enabled: true
+    exempt_normal_etf: true
+    require_positive_ttm_net_income: true
+    require_positive_ttm_eps: true
+
+  earnings_window:
+    enabled: true
+    exempt_normal_etf: true
+    block_trading_days_before: 5
+    block_trading_days_after: 1
+
+  chasing_high:
+    enabled: true
+    return_20d_max_pct: 15.0
+    above_ma20_max_pct: 10.0
+    rsi_14_max: 75.0
+
+  arbitration_quota:
+    monthly_official_limit: 3
+    self_audit_exempt_from_quota: true
+    half_position_discount_ratio: 0.50
+
+anti_reroll:
+  lock_window_days: 7
+  self_audit_disclosure_lookback_days: 7
+
+consensus:
+  temperature: 0.15
+  min_confidence_threshold: 0.75
+  max_debate_rebuttal_rounds: 1
+  require_distinct_providers: true

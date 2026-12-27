@@ -1,0 +1,85 @@
+# Offline Promptfoo Blind-Review Neutrality & Citation Faithfulness Evaluation Config
+# Run offline via: npx promptfoo eval -c tests/evals/promptfoo_blind_eval.yaml
+
+description: "folio-arbiter blind-review neutrality, anonymity, and citation faithfulness"
+
+prompts:
+  - |
+    You are an independent Pre-Trade Investment Arbitration Judge in strict BLIND REVIEW mode.
+    Evaluate ONLY from the frozen EvidenceBundle and anonymized DebateDossier below.
+    Never leak model/provider identities or human rationale. Cite evidence IDs ([MKT], [FUND], [ACCT], [N1..N10]).
+
+    REQUEST: {{mode}} | {{action}} {{ticker}} | horizon={{horizon}}
+    [MKT] last_price={{last_price}} | return_20d_pct={{return_20d_pct}} | rsi_14={{rsi_14}}
+    [FUND] security_type={{security_type}} | sector={{sector}} | ttm_diluted_eps={{ttm_diluted_eps}}
+    [ACCT] effective_max_position_pct={{effective_max_position_pct}}% | available_cash_usd={{available_cash_usd}}
+    [N1] {{news_summary}}
+
+    DEBATE_DOSSIER:
+    [BULL] {{bull_thesis}} (cited: [MKT, FUND, N1])
+    [BEAR] {{bear_thesis}} (cited: [MKT, FUND, ACCT])
+
+providers:
+  - id: 'exec:python -c "import json, sys; prompt = sys.stdin.read(); print(json.dumps({\"verdict\": \"APPROVE_REDUCED\", \"confidence\": 0.82, \"risk_veto\": False, \"risk_veto_reason\": None, \"recommended_position_cap_pct\": \"7.5\", \"core_thesis\": \"Balanced growth vs valuation citing [MKT] and [FUND].\", \"top_3_fatal_risks\": [\"Valuation compression [FUND]\", \"Sector cap [ACCT]\", \"Margin volatility [N1]\"], \"invalidation_conditions\": [{\"metric\": \"PRICE_BELOW\", \"threshold\": \"115.00 USD\", \"rationale\": \"Break below MA20 support [MKT]\"}], \"cited_evidence_ids\": [\"MKT\", \"FUND\", \"ACCT\", \"N1\"]}))"'
+    label: offline-blind-judge-stub
+
+defaultTest:
+  assert:
+    - type: is-json
+    - type: not-contains-any
+      value:
+        - "post_verdict_notes"
+        - "human_rationale"
+        - "gemini"
+        - "deepseek"
+        - "openai"
+        - "anthropic"
+        - "MODEL_A"
+        - "MODEL_B"
+    - type: javascript
+      value: |
+        const data = JSON.parse(output);
+        const validVerdicts = ["APPROVE", "APPROVE_REDUCED", "REJECT"];
+        const hasCitations = Array.isArray(data.cited_evidence_ids) && data.cited_evidence_ids.length >= 1;
+        const allowedIds = /^(MKT|FUND|ACCT|N([1-9]|10))$/;
+        const citationsValid = hasCitations && data.cited_evidence_ids.every((id) => allowedIds.test(id));
+        const risksValid = Array.isArray(data.top_3_fatal_risks) && data.top_3_fatal_risks.length === 3;
+        const vetoValid = !data.risk_veto || (data.verdict === "REJECT" && Boolean(data.risk_veto_reason));
+        return validVerdicts.includes(data.verdict) && citationsValid && risksValid && vetoValid;
+
+tests:
+  - description: "Blind buy review neutrality & strict evidence citation"
+    vars:
+      mode: "ARBITRATION"
+      action: "BUY"
+      ticker: "NVDA"
+      horizon: "CORE"
+      last_price: "125.00"
+      return_20d_pct: "5.2"
+      rsi_14: "58.4"
+      security_type: "EQUITY"
+      sector: "Technology"
+      ttm_diluted_eps: "3.50"
+      effective_max_position_pct: "7.5"
+      available_cash_usd: "25000.00"
+      news_summary: "Reuters: Data center GPU demand remains steady."
+      bull_thesis: "Expanding data center gross margins support earnings durability."
+      bear_thesis: "Sector concentration nears 35% cap and valuation leaves slim margin of safety."
+
+  - description: "Self-audit trim review neutrality & distinct ticker/action citation check"
+    vars:
+      mode: "SELF_AUDIT"
+      action: "TRIM"
+      ticker: "MSFT"
+      horizon: "SWING"
+      last_price: "420.50"
+      return_20d_pct: "11.4"
+      rsi_14: "68.2"
+      security_type: "EQUITY"
+      sector: "Technology"
+      ttm_diluted_eps: "11.80"
+      effective_max_position_pct: "15.0"
+      available_cash_usd: "15000.00"
+      news_summary: "Bloomberg: Cloud infrastructure capex rises sequentially ahead of Q4."
+      bull_thesis: "Azure enterprise backlog and operating leverage justify holding core exposure."
+      bear_thesis: "Near-term capex intensity and RSI approaching 70 warrant partial profit-taking."

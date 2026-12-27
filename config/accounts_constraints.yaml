@@ -1,0 +1,29 @@
+accounts:
+  "IBKR-Joint-USD":
+    pp_account_name: "IBKR Joint Securities"
+    pp_cash_account_name: "IBKR Joint Cash USD"
+    allow_fractional: false
+    allow_margin: false
+    allow_short: false
+    allow_market_order: false
+    commission:
+      type: "per_share_with_min"
+      per_share_usd: "0.005"
+      min_usd: "1.00"
+      max_pct_of_notional: "0.01"
+    max_single_position_pct: "15.0"
+    max_sector_pct: "35.0"
+    min_order_notional_usd: "500.0"
+
+  "Schwab-Personal-USD":
+    pp_account_name: "Schwab Core"
+    pp_cash_account_name: "Schwab Cash"
+    allow_fractional: true
+    allow_margin: false
+    allow_short: false
+    allow_market_order: false
+    commission:
+      type: "zero"
+    max_single_position_pct: "20.0"
+    max_sector_pct: "40.0"
+    min_order_notional_usd: "100.0"
