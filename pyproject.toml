@@ -7,7 +7,7 @@ name = "folio-arbiter"
 version = "0.7.1"
 description = "Local-first AI Financial Trading Arbitration Agent (US Equities & ETFs pre-trade decision support)"
 readme = "README.md"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "langgraph>=1.0",
@@ -48,6 +48,7 @@ arb = "arbitration.cli.main:app"
 include = ["arbitration*", "tradingagents*"]
 
 [tool.setuptools.package-data]
+arbitration = ["audit/*.sql"]
 tradingagents = ["assets/*.svg"]
 
 [tool.pytest.ini_options]

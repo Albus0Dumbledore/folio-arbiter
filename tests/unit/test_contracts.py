@@ -194,6 +194,20 @@ class TestProviderValidationAndDependencies:
         pa, pb = validate_distinct_providers("gemini/gemini-2.5-pro", "deepseek/deepseek-chat")
         assert (pa, pb) == ("gemini", "deepseek")
 
+    def test_pp_mcp_token_supports_foliolab_env_alias(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from arbitration.config import AppSettings
+
+        monkeypatch.delenv("PP_MCP_TOKEN", raising=False)
+        monkeypatch.setenv("PP_MCP_FolioLab", "alias-token-demo")
+        settings = AppSettings(_env_file=None)
+        assert settings.pp_mcp_token == "alias-token-demo"
+
+        monkeypatch.setenv("PP_MCP_TOKEN", "primary-token-demo")
+        settings_primary = AppSettings(_env_file=None)
+        assert settings_primary.pp_mcp_token == "primary-token-demo"
+
     def test_pyproject_contains_zero_broker_trading_sdks(self) -> None:
         pyproject_path: Path = REPO_ROOT / "pyproject.toml"
         data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))

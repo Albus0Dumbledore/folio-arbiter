@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -176,6 +177,84 @@ class TestPPMcpWhitelistAndMapping:
         holdings = await provider.get_account_holdings("IBKR Joint Securities")
         assert holdings.cash_balance_usd == Decimal("12345.67")
         assert any(name == "pp_get_cash_account" for name, _ in caller.calls)
+
+    @pytest.mark.asyncio
+    async def test_live_pp_mcp_v089_multiblock_nested_money_and_instrument_lookup(self) -> None:
+        """Regression test matching real Portfolio Performance v0.89+ MCP payload structure."""
+        from types import SimpleNamespace
+
+        holdings_json = (
+            '{"date":"2026-12-27","reportingCurrency":"USD",'
+            '"totalAssets":{"value":55000.0,"currency":"USD"},"items":['
+            '{"type":"instrument","uuid":"inst-googl","name":"Alphabet Inc.","shares":50,'
+            '"price":{"value":200.0,"currency":"USD","date":"2026-12-26"},'
+            '"valuation":{"value":10000.0,"currency":"USD"},"weight":0.1818},'
+            '{"type":"cash-account","uuid":"cash-ibkr","name":"IBKR_USD",'
+            '"valuation":{"value":15000.5,"currency":"USD"},"weight":0.2727}'
+            "]}"
+        )
+        trades_json = (
+            '{"reportingCurrency":"USD","items":['
+            '{"status":"open","direction":"long",'
+            '"instrument":{"uuid":"inst-googl","name":"Alphabet Inc.","currencyCode":"USD"},'
+            '"investmentAccount":{"uuid":"inv-ibkr","name":"IBKR"},'
+            '"start":"2026-11-15T10:30:00","end":null,"shares":50,'
+            '"entryValue":{"value":9500.0,"currency":"USD"}}]}'
+        )
+
+        def _mcp_result(primary_json: str, trailing_note: str) -> Any:
+            return SimpleNamespace(
+                isError=False,
+                structuredContent=None,
+                content=[
+                    SimpleNamespace(text=primary_json),
+                    SimpleNamespace(text=trailing_note),
+                ],
+            )
+
+        responses: dict[str, Any] = {
+            "pp_list_files": {"items": [{"id": "file-1", "alias": "main"}]},
+            "pp_list_investment_accounts": {
+                "items": [
+                    {"uuid": "inv-ibkr", "name": "IBKR", "referenceCashAccount": "cash-ibkr"}
+                ]
+            },
+            "pp_list_cash_accounts": {
+                "items": [{"uuid": "cash-ibkr", "name": "IBKR_USD", "currencyCode": "USD"}]
+            },
+            "pp_list_instruments": {
+                "items": [
+                    {
+                        "uuid": "inst-googl",
+                        "name": "Alphabet Inc.",
+                        "currencyCode": "USD",
+                        "tickerSymbol": "GOOGL",
+                    }
+                ]
+            },
+            "pp_list_holdings": _mcp_result(
+                holdings_json, "Note: rates and weights are fractions."
+            ),
+            "pp_list_trades": _mcp_result(
+                trades_json, "Note: trades are recomputed on each call."
+            ),
+        }
+        provider = PPMcpLedgerProvider(tool_caller=FakePPMcpToolCaller(responses=responses))
+
+        holdings = await provider.get_account_holdings("IBKR")
+        assert holdings.cash_balance_usd == Decimal("15000.50")
+        assert holdings.holdings_value_usd == Decimal("10000.00")
+        assert holdings.account_nav_usd == Decimal("25000.50")
+        assert len(holdings.holdings) == 1
+        assert holdings.holdings[0].ticker == "GOOGL"
+        assert holdings.holdings[0].price_usd == Decimal("200.0")
+        assert holdings.holdings[0].weight_pct == Decimal("18.1800")
+
+        trades = await provider.list_matched_trades("IBKR")
+        assert len(trades) == 1
+        assert trades[0].ticker == "GOOGL"
+        assert trades[0].gross_amount_usd == Decimal("9500.0")
+        assert trades[0].tx_type == "BUY"
 
 
 class TestPPXmlLedgerProvider:

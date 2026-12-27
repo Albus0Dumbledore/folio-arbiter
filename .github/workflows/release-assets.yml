@@ -54,6 +54,7 @@ jobs:
           /tmp/smoke/bin/pip install dist/*.whl
           # From another directory, so the imports come from the wheel, not the checkout.
           cd /tmp
-          /tmp/smoke/bin/python -c "import importlib.resources as r, tradingagents, cli.main; assert (r.files('cli') / 'static' / 'welcome.txt').is_file(); print('wheel install OK', tradingagents.__version__)"
+          /tmp/smoke/bin/python -c "from pathlib import Path; import arbitration, arbitration.api.app, arbitration.cli.main, arbitration.audit.store as s, tradingagents; assert Path(s._SCHEMA_PATH).is_file(); print('wheel install OK', tradingagents.__version__)"
+          /tmp/smoke/bin/arb --help
       - name: Attach them to the release
         run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

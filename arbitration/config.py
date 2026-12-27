@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -161,7 +161,10 @@ class AppSettings(BaseSettings):
     anthropic_api_key: str | None = None
 
     pp_mcp_url: str = "http://127.0.0.1:5712/mcp"
-    pp_mcp_token: str | None = None
+    pp_mcp_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("PP_MCP_TOKEN", "PP_MCP_FolioLab", "pp_mcp_token"),
+    )
     pp_file_alias: str | None = None
     pp_xml_path: str | None = None
 

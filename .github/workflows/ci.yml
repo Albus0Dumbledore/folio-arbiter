@@ -47,9 +47,30 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install .
-          # Catches undeclared runtime deps (e.g. #994 python-dotenv): a bare
-          # install must import the package and the CLI module.
-          python -c "import tradingagents, cli.main; print('clean-install import OK')"
+          # Run from /tmp so imports and package data come from the installed wheel, not checkout.
+          cd /tmp
+          python -c "from pathlib import Path; import arbitration, arbitration.api.app, arbitration.cli.main, arbitration.audit.store as s, tradingagents; assert Path(s._SCHEMA_PATH).is_file(), 'schema.sql missing from wheel'; print('clean-install import OK', tradingagents.__version__)"
+          arb --help
+
+  web:
+    name: web console (typecheck & build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck and build
+        run: |
+          npm run typecheck
+          npm run build
 
   lint:
     name: ruff (strict, full repo)
@@ -62,6 +83,4 @@ jobs:
       - name: Install ruff
         run: pip install "ruff>=0.16"
       - name: Lint the repository
-        # The repo is fully clean under the strict select, so we lint everything
-        # (generated results/ is excluded via pyproject extend-exclude).
         run: ruff check .

@@ -43,6 +43,8 @@ _SCALE_100 = Decimal("100")
 
 
 def _to_decimal(value: Any, default: Decimal = Decimal("0")) -> Decimal:
+    if isinstance(value, dict):
+        value = _first_present(value, "value", "amount")
     if value is None or value == "":
         return default
     if isinstance(value, Decimal):
@@ -56,6 +58,8 @@ def _to_decimal(value: Any, default: Decimal = Decimal("0")) -> Decimal:
 
 
 def _to_decimal_or_none(value: Any) -> Decimal | None:
+    if isinstance(value, dict):
+        value = _first_present(value, "value", "amount")
     if value is None or value == "":
         return None
     if isinstance(value, Decimal):
@@ -145,21 +149,28 @@ def _parse_mcp_call_result(result: Any) -> Any:
     if structured is not None:
         return structured
 
-    if len(text_chunks) == 1:
-        raw = text_chunks[0].strip()
+    decoder = json.JSONDecoder()
+    for chunk in text_chunks:
+        raw = chunk.strip()
         if raw.startswith("{") or raw.startswith("["):
             try:
-                return json.loads(raw)
+                parsed_obj, _ = decoder.raw_decode(raw)
+                return parsed_obj
             except json.JSONDecodeError:
-                return raw
-        return raw
+                continue
+
+    if len(text_chunks) == 1:
+        return text_chunks[0].strip()
 
     if text_chunks:
         joined = "\n".join(text_chunks).strip()
-        try:
-            return json.loads(joined)
-        except json.JSONDecodeError:
-            return joined
+        if joined.startswith("{") or joined.startswith("["):
+            try:
+                parsed_obj, _ = decoder.raw_decode(joined)
+                return parsed_obj
+            except json.JSONDecodeError:
+                return joined
+        return joined
 
     return {}
 
@@ -253,6 +264,21 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
             raise LookupError(f"Configured PP file alias {self.file_alias!r} not found in open files")
 
         return candidates[0][0]
+
+    async def _load_instrument_index(
+        self, file_id: str, warnings_out: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        try:
+            inst_raw = await self._call_tool_safe("pp_list_instruments", {"file": file_id})
+            _collect_warnings(inst_raw, warnings_out)
+        except Exception:
+            return {}
+        index: dict[str, dict[str, Any]] = {}
+        for item in _extract_items(inst_raw, "instruments", "securities"):
+            uid = str(_first_present(item, "uuid", "id") or "").strip()
+            if uid:
+                index[uid] = item
+        return index
 
     async def list_accounts(self) -> list[LedgerAccountSummary]:
         warnings_out: list[str] = []
@@ -391,8 +417,58 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
             except Exception:
                 matched_cash = None
 
+        holdings_raw = await self._call_tool_safe(
+            "pp_list_holdings",
+            {"file": file_id, "reportingCurrency": reporting_currency},
+        )
+        _collect_warnings(holdings_raw, warnings_out)
+        holding_items = _extract_items(
+            holdings_raw, "holdings", "positions", "securities", "entries"
+        )
+        instrument_index = await self._load_instrument_index(file_id, warnings_out)
+
+        # Separate PP MCP cash-account entries embedded in pp_list_holdings
+        cash_holding_items: list[dict[str, Any]] = []
+        security_holding_items: list[dict[str, Any]] = []
+        for item in holding_items:
+            entry_type = str(_first_present(item, "type", "kind") or "").strip().lower()
+            if entry_type in ("cash-account", "cash_account", "cashaccount", "cash"):
+                cash_holding_items.append(item)
+            else:
+                security_holding_items.append(item)
+
         cash_balance_usd = Decimal("0.00")
+        matched_cash_holding: dict[str, Any] | None = None
+        target_cash_uuids = {u for u in (ref_uuid,) if u}
+        target_cash_names = {n.lower() for n in (ref_name,) if n}
         if matched_cash is not None:
+            mc_uuid = str(_first_present(matched_cash, "uuid", "id") or "").strip()
+            mc_name = str(_first_present(matched_cash, "name") or "").strip()
+            if mc_uuid:
+                target_cash_uuids.add(mc_uuid)
+            if mc_name:
+                target_cash_names.add(mc_name.lower())
+
+        for ch in cash_holding_items:
+            ch_uuid = str(_first_present(ch, "uuid", "id") or "").strip()
+            ch_name = str(_first_present(ch, "name") or "").strip().lower()
+            if (ch_uuid and ch_uuid in target_cash_uuids) or (
+                ch_name and ch_name in target_cash_names
+            ):
+                matched_cash_holding = ch
+                break
+
+        if matched_cash_holding is not None:
+            cash_val = _first_present(
+                matched_cash_holding,
+                "valuation",
+                "marketValue",
+                "balanceReportingCurrency",
+                "convertedBalance",
+                "balance",
+            )
+            cash_balance_usd = _to_decimal(cash_val, Decimal("0.00")).quantize(Decimal("0.01"))
+        elif matched_cash is not None:
             cash_val = _first_present(
                 matched_cash,
                 "balanceReportingCurrency",
@@ -405,15 +481,6 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
             cash_balance_usd = _to_decimal(cash_val, Decimal("0.00")).quantize(Decimal("0.01"))
         else:
             warnings_out.append(f"MISSING_REFERENCE_CASH_ACCOUNT:{resolved_inv_name}")
-
-        holdings_raw = await self._call_tool_safe(
-            "pp_list_holdings",
-            {"file": file_id, "reportingCurrency": reporting_currency},
-        )
-        _collect_warnings(holdings_raw, warnings_out)
-        holding_items = _extract_items(
-            holdings_raw, "holdings", "positions", "securities", "entries"
-        )
 
         # Filter to the target account if holdings entries carry account metadata
         account_tagged = any(
@@ -430,12 +497,12 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
                 "portfolioName",
             )
             is not None
-            for item in holding_items
+            for item in security_holding_items
         )
 
         valid_acc_keys = {resolved_inv_id.lower(), resolved_inv_name.lower()}
         holdings: list[LedgerHolding] = []
-        for item in holding_items:
+        for item in security_holding_items:
             if account_tagged:
                 acc_ref = _first_present(
                     item,
@@ -463,11 +530,20 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
                     continue
 
             inst = item.get("instrument") if isinstance(item.get("instrument"), dict) else {}
+            item_uuid = str(
+                _first_present(item, "uuid", "instrumentUuid")
+                or _first_present(inst, "uuid", "id")
+                or ""
+            ).strip()
+            indexed_inst = instrument_index.get(item_uuid, {})
+
             ticker = str(
                 _first_present(item, "ticker", "tickerSymbol", "symbol")
                 or _first_present(inst, "ticker", "tickerSymbol", "symbol")
+                or _first_present(indexed_inst, "tickerSymbol", "ticker", "symbol")
                 or _first_present(item, "isin")
                 or _first_present(inst, "isin")
+                or _first_present(indexed_inst, "isin")
                 or ""
             ).strip().upper()
             if not ticker:
@@ -511,15 +587,27 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
                 else None
             )
 
+            val_obj = item.get("valuation")
+            val_ccy = val_obj.get("currency") if isinstance(val_obj, dict) else None
             holdings.append(
                 LedgerHolding(
                     ticker=ticker,
                     name=str(
-                        _first_present(item, "name") or _first_present(inst, "name") or ticker
+                        _first_present(item, "name")
+                        or _first_present(inst, "name")
+                        or _first_present(indexed_inst, "name")
+                        or ticker
                     ),
-                    isin=_first_present(item, "isin") or _first_present(inst, "isin"),
+                    isin=(
+                        _first_present(item, "isin")
+                        or _first_present(inst, "isin")
+                        or _first_present(indexed_inst, "isin")
+                    ),
                     currency=str(
-                        _first_present(item, "currency", "currencyCode") or reporting_currency
+                        _first_present(item, "currency", "currencyCode")
+                        or val_ccy
+                        or _first_present(indexed_inst, "currencyCode", "currency")
+                        or reporting_currency
                     ).upper(),
                     shares=shares,
                     price_usd=price_val,
@@ -555,6 +643,7 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
         file_id = await self._resolve_file(warnings_out)
         trades_raw = await self._call_tool_safe("pp_list_trades", {"file": file_id})
         trade_items = _extract_items(trades_raw, "trades", "transactions")
+        instrument_index = await self._load_instrument_index(file_id, warnings_out)
 
         target_lower = account_id.strip().lower() if account_id else None
         results: list[LedgerTradeSummary] = []
@@ -582,9 +671,13 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
                 continue
 
             inst = item.get("instrument") if isinstance(item.get("instrument"), dict) else {}
+            inst_uuid = str(_first_present(inst, "uuid", "id") or "").strip()
+            indexed_inst = instrument_index.get(inst_uuid, {})
             ticker = str(
                 _first_present(item, "ticker", "tickerSymbol", "symbol")
                 or _first_present(inst, "ticker", "tickerSymbol", "symbol")
+                or _first_present(indexed_inst, "tickerSymbol", "ticker", "symbol")
+                or _first_present(inst, "name")
                 or ""
             ).strip().upper()
             if not ticker:
@@ -593,7 +686,14 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
             shares = abs(_to_decimal(_first_present(item, "shares", "quantity")))
             gross = abs(
                 _to_decimal(
-                    _first_present(item, "grossAmount", "grossValue", "amount", "totalAmount")
+                    _first_present(
+                        item,
+                        "grossAmount",
+                        "grossValue",
+                        "entryValue",
+                        "amount",
+                        "totalAmount",
+                    )
                 )
             )
             price = _to_decimal_or_none(_first_present(item, "price", "unitPrice"))
@@ -601,12 +701,27 @@ class PPMcpLedgerProvider(PortfolioLedgerProvider):
                 price = (gross / shares).quantize(Decimal("0.0001")) if shares > 0 else Decimal("0")
             commission = abs(_to_decimal(_first_present(item, "fees", "fee", "commission")))
             tax = abs(_to_decimal(_first_present(item, "taxes", "tax")))
-            net = _to_decimal(_first_present(item, "netAmount", "amount"), gross)
-            trade_id = str(_first_present(item, "uuid", "id") or f"mcp-trade-{idx}")
-            tx_type = str(_first_present(item, "type", "txType", "action") or "BUY").upper()
-            exec_dt = _parse_dt(_first_present(item, "date", "executedAt", "timestamp"))
+            net = _to_decimal(_first_present(item, "netAmount", "entryValue", "amount"), gross)
+            trade_id = str(
+                _first_present(item, "uuid", "id")
+                or f"mcp-trade-{acc_id or 'all'}-{ticker}-{item.get('start') or idx}"
+            )
+            raw_tx_type = _first_present(item, "type", "txType", "action")
+            if raw_tx_type:
+                tx_type = str(raw_tx_type).upper()
+            else:
+                direction = str(_first_present(item, "direction") or "long").lower()
+                tx_type = "SHORT" if direction == "short" else "BUY"
+            exec_dt = _parse_dt(_first_present(item, "date", "executedAt", "timestamp", "start"))
             note = _first_present(item, "note", "notes")
-            ccy = str(_first_present(item, "currency", "currencyCode") or "USD").upper()
+            entry_val = item.get("entryValue")
+            entry_ccy = entry_val.get("currency") if isinstance(entry_val, dict) else None
+            ccy = str(
+                _first_present(item, "currency", "currencyCode")
+                or entry_ccy
+                or _first_present(inst, "currencyCode", "currency")
+                or "USD"
+            ).upper()
 
             results.append(
                 LedgerTradeSummary(
