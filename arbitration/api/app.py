@@ -39,7 +39,10 @@ from arbitration.audit.langfuse_hook import LangfuseHook
 from arbitration.audit.store import AuditStore
 from arbitration.config import (
     AppSettings,
+    RulesConfig,
     RuntimeConfig,
+    load_accounts_config,
+    load_rules_config,
     load_runtime_config,
     validate_distinct_providers,
 )
@@ -92,7 +95,16 @@ def _resolve_default_runtime_config() -> RuntimeConfig:
                 updates["pp_xml_path"] = str(candidate_xml)
         settings = settings.model_copy(update=updates)
 
-    return load_runtime_config(settings)
+    rules_file = Path(settings.rules_path)
+    accounts_file = Path(settings.accounts_path)
+    if rules_file.exists() and accounts_file.exists():
+        return load_runtime_config(settings)
+
+    rules = load_rules_config(rules_file) if rules_file.exists() else RulesConfig()
+    accounts = load_accounts_config(accounts_file) if accounts_file.exists() else {}
+    if rules.consensus.require_distinct_providers:
+        validate_distinct_providers(settings.model_a, settings.model_b)
+    return RuntimeConfig(settings=settings, rules=rules, accounts=accounts)
 
 
 def _build_default_ledger_provider(runtime_config: RuntimeConfig) -> PortfolioLedgerProvider:
