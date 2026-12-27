@@ -4,6 +4,7 @@ import { Link2, X } from "lucide-react";
 import { api } from "@/api/client";
 import type { PPTradeItem } from "@/api/types";
 import { fmtNum, fmtUsd } from "@/lib/format";
+import { VALIDITY_LABELS, VERDICT_LABELS } from "./Badge";
 
 function getTradeId(t: PPTradeItem): string {
   return String(t.external_id ?? t.trade_id ?? t.id ?? "");
@@ -61,19 +62,20 @@ export function BindTradeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
-      <div className="arb-card w-full max-w-2xl overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[#1E293B] bg-[#0F172A] px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-black/70">
+      <div className="arb-card w-full max-w-2xl overflow-hidden shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4 dark:border-[#1E293B] dark:bg-[#0F172A]">
           <div className="flex items-center gap-2">
-            <Link2 className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-white">
-              Bind Portfolio Performance Trade to Arbitration Run
+            <Link2 className="h-4 w-4 text-[#059669]" />
+            <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
+              绑定 Portfolio Performance 实盘成交至仲裁记录
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+            aria-label="关闭窗口"
           >
             <X className="h-4 w-4" />
           </button>
@@ -82,22 +84,22 @@ export function BindTradeModal({
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {/* Step 1: Select PP Trade */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              1. Portfolio Performance Trade (Read-Only MCP / XML)
+            <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              1. 选择 Portfolio Performance 实盘成交（只读 MCP / XML）
             </label>
             {tradesQuery.isLoading ? (
-              <div className="arb-panel p-4 text-xs text-slate-400">
-                Loading PP trades...
+              <div className="arb-panel p-4 text-xs text-slate-500">
+                正在读取 PP 成交记录...
               </div>
             ) : tradesQuery.isError ? (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+              <div className="rounded-lg border border-rose-200 bg-[#FCE8E6] p-3 text-xs text-[#E11D48] dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-200">
                 {tradesQuery.error instanceof Error
                   ? tradesQuery.error.message
-                  : "Failed to load PP trades"}
+                  : "读取 PP 成交记录失败"}
               </div>
             ) : trades.length === 0 ? (
               <div className="arb-panel p-4 text-xs text-slate-500">
-                No PP trades returned from ledger provider.
+                当前账本未返回可绑定的实盘成交记录。
               </div>
             ) : (
               <select
@@ -106,7 +108,7 @@ export function BindTradeModal({
                 className="arb-input font-mono text-xs"
                 required
               >
-                <option value="">-- Select PP Trade --</option>
+                <option value="">-- 请选择一笔 PP 实盘成交 --</option>
                 {trades.map((t) => {
                   const id = getTradeId(t);
                   const ticker = t.ticker ?? t.symbol ?? "?";
@@ -116,7 +118,7 @@ export function BindTradeModal({
                   const shares = t.shares;
                   return (
                     <option key={id} value={id}>
-                      {dt} | {ticker} {action} | {fmtNum(shares, 4)} sh @{" "}
+                      {dt} | {ticker} {action} | {fmtNum(shares, 4)} 股 @{" "}
                       {fmtUsd(price)} ({t.account_id ?? t.account_name ?? id})
                     </option>
                   );
@@ -127,12 +129,12 @@ export function BindTradeModal({
 
           {/* Step 2: Select Arbitration Run */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              2. Target Arbitration / Self-Audit Run
+            <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              2. 选择对应的仲裁 / 体检记录
             </label>
             {runsQuery.isLoading ? (
-              <div className="arb-panel p-4 text-xs text-slate-400">
-                Loading arbitration runs...
+              <div className="arb-panel p-4 text-xs text-slate-500">
+                正在读取仲裁历史...
               </div>
             ) : (
               <select
@@ -141,11 +143,13 @@ export function BindTradeModal({
                 className="arb-input font-mono text-xs"
                 required
               >
-                <option value="">-- Select Arbitration Run --</option>
+                <option value="">-- 请选择仲裁记录 --</option>
                 {runs.map((r) => (
                   <option key={r.run_id} value={r.run_id}>
-                    {r.arb_tag ?? r.run_id.slice(0, 12)} | {r.validity_status} |{" "}
-                    {r.ticker ?? "?"} {r.action ?? "?"} → {r.final_verdict} (
+                    {r.arb_tag ?? r.run_id.slice(0, 12)} |{" "}
+                    {VALIDITY_LABELS[r.validity_status] ?? r.validity_status} |{" "}
+                    {r.ticker ?? "?"} {r.action ?? "?"} →{" "}
+                    {VERDICT_LABELS[r.final_verdict] ?? r.final_verdict} (
                     {r.created_at_utc.slice(0, 10)})
                   </option>
                 ))}
@@ -154,29 +158,29 @@ export function BindTradeModal({
           </div>
 
           {bindMutation.isError && (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+            <div className="rounded-lg border border-rose-200 bg-[#FCE8E6] p-3 text-xs text-[#E11D48] dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-200">
               {bindMutation.error instanceof Error
                 ? bindMutation.error.message
-                : "Binding failed"}
+                : "绑定失败"}
             </div>
           )}
 
-          <div className="flex justify-end gap-2.5 border-t border-[#1E293B] pt-4">
+          <div className="flex justify-end gap-2.5 border-t border-[#E2E8F0] pt-4 dark:border-[#1E293B]">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
-              Cancel
+              取消
             </button>
             <button
               type="submit"
               disabled={
                 bindMutation.isPending || !selectedTradeId || !selectedRunId
               }
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {bindMutation.isPending ? "Binding..." : "Confirm Manual Binding"}
+              {bindMutation.isPending ? "正在绑定..." : "确认手动绑定"}
             </button>
           </div>
         </form>

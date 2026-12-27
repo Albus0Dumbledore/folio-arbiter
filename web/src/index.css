@@ -6,38 +6,40 @@
   html {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     scroll-behavior: smooth;
-    color-scheme: dark;
   }
 
   body {
-    @apply bg-[#0B1120] text-[#F1F5F9];
+    @apply bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F1F5F9];
   }
 }
 
 @layer components {
+  .fl-card,
   .arb-card {
-    @apply rounded-[12px] border border-[#1E293B] bg-[#111827] shadow-sm;
+    @apply rounded-[12px] border border-[#E2E8F0] bg-white shadow-card dark:border-[#1E293B] dark:bg-[#111827];
   }
 
   .arb-panel {
-    @apply rounded-lg border border-[#1E293B] bg-[#0F172A];
+    @apply rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#1E293B] dark:bg-[#0F172A];
   }
 
+  .fl-num,
   .arb-num {
     @apply tabular-nums tracking-tight;
   }
 
   .arb-input {
-    @apply w-full rounded-lg border border-[#334155] bg-[#0F172A] px-3 py-2 text-sm text-[#F1F5F9] placeholder-[#64748B] transition-colors focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/40;
+    @apply w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder-slate-400 transition-colors focus:border-[#059669] focus:outline-none focus:ring-2 focus:ring-[#059669]/20 dark:border-[#334155] dark:bg-[#0F172A] dark:text-[#F1F5F9] dark:placeholder-slate-500;
   }
 }
 
+/* Minimal scrollbar matching FolioLab */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  @apply rounded-full bg-slate-700;
+  @apply rounded-full bg-slate-300 dark:bg-slate-700;
 }
 ::-webkit-scrollbar-track {
   @apply bg-transparent;

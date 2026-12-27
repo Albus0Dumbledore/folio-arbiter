@@ -24,40 +24,60 @@ import {
   shortHash,
   toNumber,
 } from "@/lib/format";
-import { ModeBadge, ValidityBadge, VerdictBadge } from "./Badge";
+import {
+  ACTION_LABELS,
+  HORIZON_LABELS,
+  ModeBadge,
+  ValidityBadge,
+  VerdictBadge,
+} from "./Badge";
+
+const JUDGE_VERDICT_LABELS: Record<JudgeVerdict["verdict"], string> = {
+  APPROVE: "同意执行",
+  APPROVE_REDUCED: "保守降仓同意",
+  REJECT: "否决/维持不动",
+};
+
+const METRIC_LABELS: Record<InvalidationCondition["metric"], string> = {
+  PRICE_BELOW: "跌破价位",
+  PRICE_ABOVE: "突破价位",
+  DRAWDOWN_PCT: "最大回撤",
+  FUNDAMENTAL_EVENT: "基本面事件",
+  TIME_STOP_DAYS: "时间止损",
+};
 
 function synthesizeFallbackMarkdown(run: ArbitrationRunView): string {
   if (run.verdict_card_md) return run.verdict_card_md;
 
   const lines: string[] = [
-    `# FolioArbiter Verdict Card`,
+    `# FolioArbiter 交易仲裁裁决卡`,
     `- **Run ID**: \`${run.run_id}\``,
-    `- **Mode / Validity**: \`${run.mode}\` / \`${run.validity_status}\` | **Tag**: \`${run.arb_tag ?? "N/A"}\``,
-    `- **Monthly Official Quota**: ${run.monthly_official_used ?? "?"}/${run.monthly_official_limit ?? 3}`,
-    `- **Final Verdict**: **${run.final_verdict}**`,
-    `- **Order**: ${run.action ?? "—"} ${run.ticker ?? "—"} (${run.horizon ?? "—"}) @ ${run.account_id ?? "—"}`,
-    `- **Execution Boundaries**: ${run.limit_only === false ? "MARKET_ALLOWED" : "LIMIT_ONLY"} | Cap ${fmtPct(run.final_position_cap_pct)} | Max USD ${fmtUsd(run.final_max_order_usd)} | Max Shares ${fmtNum(run.final_max_shares)}`,
+    `- **模式 / 效力**: \`${run.mode}\` / \`${run.validity_status}\` | **标签**: \`${run.arb_tag ?? "无"}\``,
+    `- **本月正式配额**: ${run.monthly_official_used ?? "?"}/${run.monthly_official_limit ?? 3}`,
+    `- **最终裁决**: **${run.final_verdict}**`,
+    `- **拟定操作**: ${run.action ?? "—"} ${run.ticker ?? "—"} (${run.horizon ?? "—"}) @ ${run.account_id ?? "—"}`,
+    `- **执行硬边界**: ${run.limit_only === false ? "允许市价/限价" : "仅限限价单 (LIMIT_ONLY)"} | 仓位上限 ${fmtPct(run.final_position_cap_pct)} | 最大下单额 ${fmtUsd(run.final_max_order_usd)} | 最大股数 ${fmtNum(run.final_max_shares)}`,
   ];
   if (run.prior_7d_self_audit_count > 0) {
     lines.push(
-      `- **7d Self-Audit Transparency Notice**: ${run.prior_7d_self_audit_count} prior SELF_AUDIT run(s) within 7 days.`
+      `- **近 7 日预检透明度提示**: 近 7 日曾对本标的执行过 ${run.prior_7d_self_audit_count} 次 SELF_AUDIT。`
     );
   }
   const risks = getFatalRisks(run);
   if (risks.length > 0) {
-    lines.push("", "## Top Fatal Risks");
+    lines.push("", "## 三大致命风险");
     risks.forEach((r, i) => lines.push(`${i + 1}. ${r}`));
   }
   const invs = getInvalidations(run);
   if (invs.length > 0) {
-    lines.push("", "## Invalidation Conditions");
+    lines.push("", "## 客观失效退出条件");
     invs.forEach((c) =>
       lines.push(`- **${c.metric}** (${c.threshold}): ${c.rationale}`)
     );
   }
   lines.push(
     "",
-    `> Bundle SHA256: \`${shortHash(run.bundle_sha256 ?? run.evidence_sha256, 16)}\` | Run SHA256: \`${shortHash(run.run_sha256, 16)}\` | Decision support only — zero auto-trading.`
+    `> 证据哈希: \`${shortHash(run.bundle_sha256 ?? run.evidence_sha256, 16)}\` | 链哈希: \`${shortHash(run.run_sha256, 16)}\` | 仅作决策辅助，严禁自动下单。`
   );
   return lines.join("\n");
 }
@@ -113,69 +133,72 @@ function JudgeCell({
     <div className="arb-panel flex flex-col gap-2.5 p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
             {label}
           </div>
-          <div className="font-mono text-xs text-slate-200">
-            {modelId ?? "N/A"}
+          <div className="font-mono text-xs font-medium text-[#0F172A] dark:text-slate-200">
+            {modelId ?? "未配置"}
           </div>
         </div>
         {verdict ? (
           <span
             className={cn(
-              "rounded-md border px-2 py-0.5 font-mono text-xs font-bold",
+              "rounded-md border px-2 py-0.5 text-xs font-bold",
               verdict.verdict === "APPROVE"
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                ? "border-emerald-200 bg-[#E6F4EA] text-[#059669] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
                 : verdict.verdict === "APPROVE_REDUCED"
-                  ? "border-teal-500/40 bg-teal-500/15 text-teal-300"
-                  : "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                  ? "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-500/40 dark:bg-teal-500/15 dark:text-teal-300"
+                  : "border-rose-200 bg-[#FCE8E6] text-[#E11D48] dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300"
             )}
+            title={verdict.verdict}
           >
-            {verdict.verdict}
+            {JUDGE_VERDICT_LABELS[verdict.verdict] ?? verdict.verdict}
           </span>
         ) : (
-          <span className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-400">
-            {error ? "FAILED" : "SKIPPED"}
+          <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+            {error ? "调用失败" : "已跳过"}
           </span>
         )}
       </div>
 
       {verdict ? (
         <>
-          <div className="grid grid-cols-3 gap-2 border-y border-slate-800 py-2 text-xs">
+          <div className="grid grid-cols-3 gap-2 border-y border-[#E2E8F0] py-2 text-xs dark:border-slate-800">
             <div>
-              <div className="text-slate-500">Confidence</div>
-              <div className="arb-num font-mono font-semibold text-slate-100">
+              <div className="text-slate-500">置信度</div>
+              <div className="fl-num font-mono font-semibold text-[#0F172A] dark:text-slate-100">
                 {(verdict.confidence * 100).toFixed(0)}%
               </div>
             </div>
             <div>
-              <div className="text-slate-500">Rec. Cap</div>
-              <div className="arb-num font-mono font-semibold text-slate-100">
+              <div className="text-slate-500">建议上限</div>
+              <div className="fl-num font-mono font-semibold text-[#0F172A] dark:text-slate-100">
                 {fmtPct(verdict.recommended_position_cap_pct)}
               </div>
             </div>
             <div>
-              <div className="text-slate-500">Risk Veto</div>
+              <div className="text-slate-500">风控否决</div>
               <div
                 className={cn(
-                  "font-mono font-semibold",
-                  verdict.risk_veto ? "text-rose-400" : "text-emerald-400"
+                  "font-semibold",
+                  verdict.risk_veto
+                    ? "text-[#E11D48] dark:text-rose-400"
+                    : "text-[#059669] dark:text-emerald-400"
                 )}
               >
-                {verdict.risk_veto ? "TRIGGERED" : "CLEAR"}
+                {verdict.risk_veto ? "已触发 VETO" : "通过"}
               </div>
             </div>
           </div>
 
           {verdict.risk_veto && verdict.risk_veto_reason && (
-            <div className="rounded border border-rose-500/30 bg-rose-950/30 px-2.5 py-1.5 text-xs text-rose-200">
-              <span className="font-semibold">Veto Reason:</span>{" "}
+            <div className="rounded-lg border border-rose-200 bg-[#FCE8E6] px-2.5 py-1.5 text-xs text-[#BE123C] dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-200">
+              <span className="font-semibold">否决理由：</span>
               {verdict.risk_veto_reason}
             </div>
           )}
 
-          <p className="text-xs leading-relaxed text-slate-300">
+          <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
             {verdict.core_thesis}
           </p>
 
@@ -183,7 +206,7 @@ function JudgeCell({
             {verdict.cited_evidence_ids.map((id) => (
               <span
                 key={id}
-                className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                className="rounded border border-[#E2E8F0] bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
                 [{id}]
               </span>
@@ -191,13 +214,11 @@ function JudgeCell({
           </div>
         </>
       ) : error ? (
-        <div className="rounded border border-rose-500/30 bg-rose-950/30 px-2.5 py-2 font-mono text-xs text-rose-300">
+        <div className="rounded-lg border border-rose-200 bg-[#FCE8E6] px-2.5 py-2 font-mono text-xs text-[#E11D48] dark:border-rose-500/30 dark:bg-rose-950/30 dark:text-rose-300">
           {error}
         </div>
       ) : (
-        <div className="text-xs text-slate-500">
-          No LLM call executed on this side.
-        </div>
+        <div className="text-xs text-slate-500">本侧模型未触发调用。</div>
       )}
     </div>
   );
@@ -240,19 +261,19 @@ export function VerdictDetailCard({
   };
 
   return (
-    <article className="arb-card overflow-hidden">
+    <article className="fl-card overflow-hidden">
       {/* Block 1: Top Status Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] bg-[#0F172A] px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 dark:border-[#1E293B] dark:bg-[#0F172A]">
         <div className="flex flex-wrap items-center gap-2">
           <ModeBadge mode={run.mode} />
           <ValidityBadge status={run.validity_status} />
           {run.arb_tag && (
-            <span className="rounded-md border border-emerald-500/30 bg-emerald-950/50 px-2 py-0.5 font-mono text-xs font-bold text-emerald-300">
+            <span className="rounded-md border border-emerald-200 bg-[#E6F4EA] px-2 py-0.5 font-mono text-xs font-bold text-[#059669] dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-300">
               {run.arb_tag}
             </span>
           )}
-          <span className="font-mono text-xs text-slate-400">
-            Quota: {run.monthly_official_used ?? "—"}/
+          <span className="fl-num text-xs text-slate-500 dark:text-slate-400">
+            当月正式配额：{run.monthly_official_used ?? "—"}/
             {run.monthly_official_limit ?? 3}
           </span>
         </div>
@@ -261,17 +282,17 @@ export function VerdictDetailCard({
           <button
             type="button"
             onClick={handleCopyMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                Copied MD
+                <Check className="h-3.5 w-3.5 text-[#059669]" />
+                已复制 Markdown
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                Copy Markdown
+                复制 Markdown
               </>
             )}
           </button>
@@ -279,22 +300,22 @@ export function VerdictDetailCard({
           <a
             href={api.getCardPngUrl(run.run_id)}
             download={`verdict-${run.run_id}.png`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Download className="h-3.5 w-3.5" />
-            Download PNG
+            下载水印 PNG
           </a>
 
           {onOpenNotes && (
             <button
               type="button"
               onClick={() => onOpenNotes(run)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-500/25"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-[#E6F4EA] px-2.5 py-1.5 text-xs font-semibold text-[#059669] transition-colors hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
-              Post-Verdict Notes
+              事后备注
               {run.post_verdict_notes && run.post_verdict_notes.length > 0 && (
-                <span className="rounded-full bg-indigo-500/30 px-1.5 text-[10px]">
+                <span className="rounded-full bg-[#059669]/15 px-1.5 text-[10px]">
                   {run.post_verdict_notes.length}
                 </span>
               )}
@@ -305,34 +326,33 @@ export function VerdictDetailCard({
 
       {/* 7-day SELF_AUDIT transparency banner */}
       {run.prior_7d_self_audit_count > 0 && (
-        <div className="flex items-start gap-2.5 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2.5 border-b border-amber-200 bg-[#FEF3C7] px-5 py-2.5 text-xs text-[#92400E] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
           <div>
-            <span className="font-semibold">
-              7-Day SELF_AUDIT Transparency Disclosure:
-            </span>{" "}
-            {run.prior_7d_self_audit_count} prior SELF_AUDIT run(s) recorded
-            for this ticker within the last 7 days
+            <span className="font-semibold">近 7 日个人体检透明度披露：</span>
+            过去 7 天内曾对该标的执行过{" "}
+            <strong>{run.prior_7d_self_audit_count}</strong> 次个人体检（
+            <code className="font-mono">SELF_AUDIT</code>）
             {run.prior_7d_self_audit_last_utc
-              ? ` (latest: ${fmtDateTime(run.prior_7d_self_audit_last_utc)})`
+              ? `（最近一次：${fmtDateTime(run.prior_7d_self_audit_last_utc)}）`
               : ""}
-            .
+            。
           </div>
         </div>
       )}
 
       {/* Superseded / Reroll notice */}
       {run.validity_status === "INVALID_REROLL" && (
-        <div className="flex items-start gap-2.5 border-b border-amber-500/30 bg-amber-950/30 px-5 py-2.5 text-xs text-amber-200">
-          <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2.5 border-b border-amber-200 bg-[#FEF3C7]/70 px-5 py-2.5 text-xs text-[#92400E] dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200">
+          <FileWarning className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
           <div>
-            <span className="font-semibold">7-Day Anti-Reroll Lock Active:</span>{" "}
-            This run is marked <code className="font-mono">INVALID_REROLL</code>{" "}
-            and did not consume monthly quota. Superseded by official run{" "}
-            <code className="font-mono text-amber-100">
-              {run.superseded_by_run_id ?? "existing"}
-            </code>
-            .
+            <span className="font-semibold">7 日防重刷锁已触发：</span>
+            本次运行被强制标记为 <code className="font-mono">INVALID_REROLL</code>{" "}
+            且不重复扣除月度配额；正式裁决仍以首次记录{" "}
+            <code className="font-mono font-semibold">
+              {run.superseded_by_run_id ?? "既有记录"}
+            </code>{" "}
+            为准。
           </div>
         </div>
       )}
@@ -341,31 +361,33 @@ export function VerdictDetailCard({
         {/* Block 2: Final Verdict Header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-mono text-xl font-bold tracking-tight text-white">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xl font-bold tracking-tight text-[#0F172A] dark:text-white">
                 {run.ticker ?? "—"}
               </span>
-              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs font-semibold text-slate-200">
-                {run.action ?? "—"}
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {run.action ? ACTION_LABELS[run.action] ?? run.action : "—"}
               </span>
-              <span className="rounded bg-slate-800/70 px-2 py-0.5 font-mono text-xs text-slate-400">
-                {run.horizon ?? "—"}
+              <span className="rounded-md bg-slate-100/80 px-2 py-0.5 text-xs text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+                {run.horizon ? HORIZON_LABELS[run.horizon] ?? run.horizon : "—"}
               </span>
-              <span className="text-xs text-slate-400">
-                Account:{" "}
-                <span className="font-mono text-slate-200">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                账户：
+                <span className="font-mono font-medium text-[#0F172A] dark:text-slate-200">
                   {run.account_id ?? "—"}
                 </span>
               </span>
             </div>
             {run.decision_summary && (
-              <p className="text-sm text-slate-300">{run.decision_summary}</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {run.decision_summary}
+              </p>
             )}
           </div>
 
           <div className="flex flex-col items-end gap-1">
             <VerdictBadge verdict={run.final_verdict} size="lg" />
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
               {fmtDateTime(run.created_at_utc)}
             </span>
           </div>
@@ -374,19 +396,19 @@ export function VerdictDetailCard({
         {/* Block 3: Execution Hard Boundaries */}
         <div className="arb-panel p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
-              Execution Hard Boundaries
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-slate-200">
+              <ShieldCheck className="h-4 w-4 text-[#059669]" />
+              执行硬边界（约束感知）
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {limitOnly && (
-                <span className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                  LIMIT_ONLY
+                <span className="rounded-md border border-amber-200 bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-bold text-[#B45309] dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">
+                  仅限限价单 (LIMIT_ONLY)
                 </span>
               )}
               {halfDiscountApplied && (
-                <span className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-300">
-                  50% Half-Position Discount Applied
+                <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-300">
+                  已应用 50% 半仓折价
                 </span>
               )}
             </div>
@@ -394,26 +416,34 @@ export function VerdictDetailCard({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <div className="text-[11px] text-slate-400">Max Position Cap</div>
-              <div className="arb-num font-mono text-base font-bold text-white">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                生效仓位上限
+              </div>
+              <div className="fl-num font-mono text-base font-bold text-[#0F172A] dark:text-white">
                 {fmtPct(run.final_position_cap_pct)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-400">Max Order USD</div>
-              <div className="arb-num font-mono text-base font-bold text-white">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                最大可下单金额
+              </div>
+              <div className="fl-num font-mono text-base font-bold text-[#0F172A] dark:text-white">
                 {fmtUsd(run.final_max_order_usd)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-400">Max Shares</div>
-              <div className="arb-num font-mono text-base font-bold text-white">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                最大合规股数
+              </div>
+              <div className="fl-num font-mono text-base font-bold text-[#0F172A] dark:text-white">
                 {fmtNum(run.final_max_shares, 6)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-400">Est. Commission</div>
-              <div className="arb-num font-mono text-base font-semibold text-slate-200">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                预估佣金
+              </div>
+              <div className="fl-num font-mono text-base font-semibold text-slate-700 dark:text-slate-200">
                 {estCommission !== null ? fmtUsd(estCommission) : "—"}
               </div>
             </div>
@@ -422,12 +452,12 @@ export function VerdictDetailCard({
 
         {/* Deterministic Gate / Code Veto Banner if triggered */}
         {(gateReasons.length > 0 || vetoReasons.length > 0) && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-950/25 p-3.5 text-xs text-rose-200">
-            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-rose-300">
+          <div className="rounded-lg border border-rose-200 bg-[#FCE8E6] p-3.5 text-xs text-[#BE123C] dark:border-rose-500/40 dark:bg-rose-950/25 dark:text-rose-200">
+            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-[#E11D48] dark:text-rose-300">
               <ShieldAlert className="h-4 w-4" />
               {gateReasons.length > 0
-                ? "Deterministic Gate Rejections"
-                : "Layer-1 Account Constraint Veto"}
+                ? "前置确定性硬门禁拦截原因（0 LLM 调用）"
+                : "一层账户/券商硬约束否决原因（0 LLM 调用）"}
             </div>
             <ul className="list-disc space-y-0.5 pl-5 font-mono">
               {[...gateReasons, ...vetoReasons].map((reason, idx) => (
@@ -439,28 +469,27 @@ export function VerdictDetailCard({
 
         {/* Block 4: Dual-Model Panel Comparison */}
         <div>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Heterogeneous Dual-Model Blind Judges
+          <div className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            异构双模型独立盲裁对比
           </div>
           {isShortCircuited && !run.model_a_verdict && !run.model_b_verdict ? (
-            <div className="arb-panel px-4 py-3 font-mono text-xs text-slate-400">
-              SHORT-CIRCUITED (0 LLM calls) — Blocked prior to debate/consensus
-              by{" "}
-              <span className="font-semibold text-rose-300">
+            <div className="arb-panel px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+              已在调用大模型前短路拦截（0 Token 消耗）— 触发节点：
+              <span className="ml-1 font-mono font-semibold text-[#E11D48] dark:text-rose-300">
                 {run.final_verdict}
               </span>
-              .
+              。
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <JudgeCell
-                label="Model A"
+                label="评委模型 A"
                 modelId={run.model_a_id}
                 verdict={run.model_a_verdict}
                 error={run.model_a_error}
               />
               <JudgeCell
-                label="Model B"
+                label="评委模型 B"
                 modelId={run.model_b_id}
                 verdict={run.model_b_verdict}
                 error={run.model_b_error}
@@ -472,72 +501,71 @@ export function VerdictDetailCard({
         {/* Block 5 & 6: Fatal Risks & Invalidation Conditions */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="arb-panel p-4">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Top 3 Fatal Risks
+            <div className="mb-2 text-xs font-semibold text-[#0F172A] dark:text-slate-300">
+              三大致命风险（Top 3 Fatal Risks）
             </div>
             {fatalRisks.length > 0 ? (
-              <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-200">
+              <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
                 {fatalRisks.map((risk, idx) => (
                   <li key={idx}>{risk}</li>
                 ))}
               </ol>
             ) : (
-              <p className="text-xs text-slate-500">
-                No fatal risk items recorded.
-              </p>
+              <p className="text-xs text-slate-500">暂无致命风险条目。</p>
             )}
           </div>
 
           <div className="arb-panel p-4">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Quantifiable Invalidation Conditions
+            <div className="mb-2 text-xs font-semibold text-[#0F172A] dark:text-slate-300">
+              客观可量化失效退出条件
             </div>
             {invalidations.length > 0 ? (
               <div className="space-y-2">
                 {invalidations.map((cond, idx) => (
                   <div
                     key={idx}
-                    className="rounded border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/70"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-semibold text-amber-300">
-                        {cond.metric}
+                      <span className="font-semibold text-[#D97706] dark:text-amber-300">
+                        {METRIC_LABELS[cond.metric] ?? cond.metric}
                       </span>
-                      <span className="font-mono text-slate-100">
+                      <span className="font-mono font-semibold text-[#0F172A] dark:text-slate-100">
                         {cond.threshold}
                       </span>
                     </div>
-                    <p className="mt-1 text-slate-400">{cond.rationale}</p>
+                    <p className="mt-1 text-slate-600 dark:text-slate-400">
+                      {cond.rationale}
+                    </p>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="text-xs text-slate-500">
                 {isShortCircuited
-                  ? `N/A — Short-circuited by ${run.final_verdict}.`
+                  ? `不适用 — 已由 ${run.final_verdict} 提前拦截。`
                   : run.final_verdict === "INCOMPLETE_ERROR"
-                    ? "N/A — Incomplete Run (Quota Rolled Back; Safe to Retry)."
-                    : "No invalidation conditions recorded."}
+                    ? "不适用 — 本次运行未完成（已自动回滚月度配额，可安全重试）。"
+                    : "暂无失效退出条件记录。"}
               </p>
             )}
           </div>
         </div>
 
         {/* Block 7: Tamper-Evident Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1E293B] pt-3 font-mono text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 font-mono text-[11px] text-slate-400 dark:border-[#1E293B] dark:text-slate-500">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>run_id: {run.run_id}</span>
             <span>
-              bundle_sha256:{" "}
-              {shortHash(run.bundle_sha256 ?? run.evidence_sha256)}
+              证据哈希：{shortHash(run.bundle_sha256 ?? run.evidence_sha256)}
             </span>
-            <span>run_sha256: {shortHash(run.run_sha256)}</span>
+            <span>链哈希：{shortHash(run.run_sha256)}</span>
             {toNumber(run.total_cost_usd) !== null && (
-              <span>cost: {fmtUsd(run.total_cost_usd, 4)}</span>
+              <span>模型成本：{fmtUsd(run.total_cost_usd, 4)}</span>
             )}
           </div>
-          <div className="text-slate-400">
-            Decision support only — zero auto-trading
+          <div className="font-sans text-slate-500 dark:text-slate-400">
+            仅作决策辅助，严禁自动下单
           </div>
         </div>
       </div>

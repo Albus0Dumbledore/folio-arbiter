@@ -31,6 +31,8 @@ export interface HealthResponse {
   monthly_official_limit?: number;
   chain_ok?: boolean;
   ledger_provider?: string;
+  pp_mcp_ok?: boolean;
+  ledger_warning?: string | null;
   db_path?: string;
 }
 
